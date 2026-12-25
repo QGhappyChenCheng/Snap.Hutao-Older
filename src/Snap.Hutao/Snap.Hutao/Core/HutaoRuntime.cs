@@ -3,7 +3,6 @@
 
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
-using Microsoft.Windows.AppLifecycle;
 using Microsoft.Windows.AppNotifications;
 using Snap.Hutao.Core.ExceptionService;
 using Snap.Hutao.Core.IO;
@@ -128,7 +127,7 @@ internal static class HutaoRuntime
     {
         if (IsPackaged)
         {
-            AppInstance.Restart(string.Empty);
+            Microsoft.Windows.AppLifecycle.AppInstance.Restart(string.Empty);
             return;
         }
 
