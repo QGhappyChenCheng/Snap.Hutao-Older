@@ -138,6 +138,10 @@ jobs:
             "resources.pri",
             "Snap.Hutao.Native.dll",
             "YaeAchievementLib.dll",
+            "Snap.HPatch.dll",
+            "Snap.Hutao.Deployment.exe",
+            "Snap.Hutao.Elevated.Launcher.exe",
+            "Microsoft.WindowsAppRuntime.dll",
             "Microsoft.ui.xaml.dll",
             "Assets/Logo.ico",
             "Assets/InAppLogo.png",
@@ -149,11 +153,15 @@ jobs:
             "Data/Repository/Snap.Metadata/Genshin/CHS/Avatar"
           )
 
+          $missingPaths = @()
           foreach ($rel in $requiredPaths) {
             $full = Join-Path $out $rel
             if (-not (Test-Path $full)) {
-              throw "Missing required portable file or directory: $full"
+              $missingPaths += $full
             }
+          }
+          if ($missingPaths.Count -gt 0) {
+            throw ("Missing required portable file(s) or directory(s):`n" + ($missingPaths -join "`n"))
           }
 
           $exeVersion = (Get-Item (Join-Path $out "Snap.Hutao.exe")).VersionInfo.FileVersion
