@@ -51,8 +51,8 @@ jobs:
             -p:PublishAppxPackage=false `
             -p:GenerateAppxPackageOnBuild=false `
             -p:AppxPackageSigningEnabled=false `
-            -p:EnableMsixTooling=false `
-            -p:EnablePreviewMsixTooling=false `
+            -p:EnableMsixTooling=true `
+            -p:ProjectPriFileName=resources.pri `
             -o dist/Snap.Hutao-Portable
 
       - name: Clean leftovers and verify bundled assets/resources
@@ -160,6 +160,15 @@ jobs:
           Write-Host "Snap.Hutao.exe FileVersion: $exeVersion"
           if (-not $exeVersion.StartsWith("1.17.1")) {
             throw "Unexpected FileVersion: $exeVersion (expected 1.17.1.*)"
+          }
+
+          $priFiles = Get-ChildItem -Path $out -Filter *.pri -File
+          foreach ($pri in $priFiles) {
+            Write-Host "PRI file: $($pri.Name) ($($pri.Length) bytes)"
+          }
+          $resourcesPriSize = (Get-Item (Join-Path $out "resources.pri")).Length
+          if ($resourcesPriSize -lt 102400) {
+            throw "resources.pri is unexpectedly small ($resourcesPriSize bytes); MakePri merge may have failed"
           }
 
       - name: Archive portable zip and compute SHA256

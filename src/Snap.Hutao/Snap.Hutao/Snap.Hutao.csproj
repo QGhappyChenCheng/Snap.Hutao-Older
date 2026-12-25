@@ -16,9 +16,9 @@
     <UseWindowsForms>False</UseWindowsForms>
     <ImplicitUsings>False</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <EnablePreviewMsixTooling Condition="'$(WindowsPackageType)' != 'None'">true</EnablePreviewMsixTooling>
-    <EnablePreviewMsixTooling Condition="'$(WindowsPackageType)' == 'None'">false</EnablePreviewMsixTooling>
-    <EnableMsixTooling Condition="'$(WindowsPackageType)' == 'None'">false</EnableMsixTooling>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <EnablePreviewMsixTooling>true</EnablePreviewMsixTooling>
+    <ProjectPriFileName Condition="'$(WindowsPackageType)' == 'None'">resources.pri</ProjectPriFileName>
     <NeutralLanguage>zh-CN</NeutralLanguage>
     <DefaultLanguage>zh-CN</DefaultLanguage>
     <GenerateAppInstallerFile>False</GenerateAppInstallerFile>
