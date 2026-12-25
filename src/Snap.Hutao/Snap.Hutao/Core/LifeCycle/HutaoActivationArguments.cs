@@ -31,10 +31,9 @@ internal sealed class HutaoActivationArguments
             case ExtendedActivationKind.Launch:
                 {
                     result.Kind = HutaoActivationKind.Launch;
-                    if (args.TryGetLaunchActivatedArguments(out string? arguments))
-                    {
-                        result.LaunchActivatedArguments = arguments;
-                    }
+                    result.LaunchActivatedArguments = args.TryGetLaunchActivatedArguments(out string? arguments)
+                        ? arguments
+                        : string.Empty;
 
                     break;
                 }
@@ -60,6 +59,13 @@ internal sealed class HutaoActivationArguments
                         result.AppNotificationActivatedUserInput = userInput.AsReadOnly();
                     }
 
+                    break;
+                }
+
+            default:
+                {
+                    result.Kind = HutaoActivationKind.Launch;
+                    result.LaunchActivatedArguments = string.Empty;
                     break;
                 }
         }

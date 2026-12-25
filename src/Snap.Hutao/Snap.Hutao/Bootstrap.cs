@@ -28,6 +28,11 @@ public static partial class Bootstrap
         DisposableMarshal.DisposeAndClear(ref mutex);
     }
 
+    internal static void ReleaseLockForRestart()
+    {
+        DisposableMarshal.DisposeAndClear(ref mutex);
+    }
+
     [STAThread]
     private static void Main(string[] args)
     {

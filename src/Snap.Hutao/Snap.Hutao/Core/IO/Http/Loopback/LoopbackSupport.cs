@@ -17,6 +17,13 @@ internal sealed partial class LoopbackSupport : ObservableObject
         native = HutaoNative.Instance.MakeLoopbackSupport();
         try
         {
+            if (!HutaoRuntime.IsPackaged || string.IsNullOrEmpty(HutaoRuntime.FamilyName))
+            {
+                IsLoopbackEnabled = true;
+                hutaoContainerStringSid = string.Empty;
+                return;
+            }
+
             if (!native.IsPublicFirewallEnabled)
             {
                 IsLoopbackEnabled = false;

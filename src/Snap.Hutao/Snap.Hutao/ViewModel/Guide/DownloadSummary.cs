@@ -63,8 +63,32 @@ internal sealed partial class DownloadSummary : ObservableObject
     [ObservableProperty]
     public partial double ProgressValue { get; set; }
 
-    public async ValueTask<bool> DownloadAndExtractAsync()
+    public async ValueTask<bool> DownloadAndExtractAsync(CancellationToken token = default)
     {
+        if (StaticResource.TryGetLocalStaticResourceArchive(FileName, out string? localArchivePath))
+        {
+            try
+            {
+                using (FileStream localStream = File.OpenRead(localArchivePath))
+                {
+                    await ExtractFilesAsync(localStream).ConfigureAwait(false);
+                }
+
+                await taskContext.SwitchToMainThreadAsync();
+                ProgressValue = 1;
+                Description = SH.ViewModelWelcomeDownloadSummaryComplete;
+                StaticResource.Fulfill(FileName);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                messenger.Send(InfoBarMessage.Error(SH.ViewModelWelcomeDownloadSummaryException, ex));
+                await taskContext.SwitchToMainThreadAsync();
+                Description = SH.ViewModelWelcomeDownloadSummaryException;
+                return false;
+            }
+        }
+
         HttpRequestMessageBuilder builder = httpRequestMessageBuilderFactory
             .Create()
             .SetRequestUri(fileUrl)
@@ -76,12 +100,13 @@ internal sealed partial class DownloadSummary : ObservableObject
             int retryTimes = 0;
             while (retryTimes++ < 3)
             {
+                token.ThrowIfCancellationRequested();
                 builder.Resurrect();
 
                 TimeSpan delay = default;
                 using (HttpRequestMessage message = builder.HttpRequestMessage)
                 {
-                    using (HttpResponseMessage response = await httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+                    using (HttpResponseMessage response = await httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                     {
                         response.EnsureSuccessStatusCode();
 
@@ -93,13 +118,13 @@ internal sealed partial class DownloadSummary : ObservableObject
                         else
                         {
                             long contentLength = response.Content.Headers.ContentLength ?? 0;
-                            using (Stream content = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                            using (Stream content = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
                             {
                                 using (TempFileStream tempStream = new(FileMode.OpenOrCreate, FileAccess.ReadWrite))
                                 {
                                     using (StreamCopyWorker worker = new(content, tempStream, contentLength))
                                     {
-                                        await worker.CopyAsync(progress).ConfigureAwait(false);
+                                        await worker.CopyAsync(progress, token).ConfigureAwait(false);
                                     }
 
                                     await ExtractFilesAsync(tempStream).ConfigureAwait(false);
@@ -120,14 +145,18 @@ internal sealed partial class DownloadSummary : ObservableObject
                     }
                 }
 
-                await Task.Delay(delay).ConfigureAwait(false);
+                await Task.Delay(delay, token).ConfigureAwait(false);
             }
 
             return false;
         }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
         catch (Exception ex)
         {
-            if (ex is not (IOException or OperationCanceledException or UnauthorizedAccessException) &&
+            if (ex is not (IOException or UnauthorizedAccessException) &&
                 HttpRequestExceptionHandling.TryHandle(builder, ex, out StringBuilder message))
             {
                 messenger.Send(InfoBarMessage.Error(SH.ViewModelWelcomeDownloadSummaryException, message.ToString()));

@@ -273,6 +273,11 @@ internal sealed partial class AppActivation : IAppActivation, IAppActivationActi
         // If the guide is completed, we check if there's any unfulfilled resource category present.
         if (UnsafeLocalSetting.Get(SettingKeys.GuideState, GuideState.Language) >= GuideState.StaticResourceBegin)
         {
+            if (!HutaoRuntime.IsPackaged && StaticResource.HasPrepopulatedImageCache() && !StaticResource.HasLocalStaticResourceArchives())
+            {
+                StaticResource.FulfillAll();
+            }
+
             if (StaticResource.IsAnyUnfulfilledCategoryPresent())
             {
                 UnsafeLocalSetting.Set(SettingKeys.GuideState, GuideState.StaticResourceBegin);

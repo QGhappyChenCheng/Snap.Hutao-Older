@@ -1,7 +1,6 @@
 // Copyright (c) DGP Studio. All rights reserved.
 // Licensed under the MIT license.
 
-using Microsoft.Windows.AppLifecycle;
 using Snap.Hutao.Core;
 using Snap.Hutao.Core.Logging;
 using Snap.Hutao.Core.Setting;
@@ -22,6 +21,7 @@ namespace Snap.Hutao.ViewModel.Guide;
 
 [BindableCustomPropertyProvider]
 [Service(ServiceLifetime.Singleton)]
+[SuppressMessage("", "CA1001")]
 internal sealed partial class GuideViewModel : Abstraction.ViewModel
 {
     private readonly IFileSystemPickerInteraction fileSystemPickerInteraction;
@@ -29,6 +29,9 @@ internal sealed partial class GuideViewModel : Abstraction.ViewModel
     private readonly IServiceProvider serviceProvider;
     private readonly ITaskContext taskContext;
     private readonly IMessenger messenger;
+
+    private CancellationTokenSource? staticResourceDownloadCts;
+    private int staticResourceDownloadStarted;
 
     [GeneratedConstructor]
     public partial GuideViewModel(IServiceProvider serviceProvider);
@@ -43,6 +46,7 @@ internal sealed partial class GuideViewModel : Abstraction.ViewModel
         get
         {
             GuideState state = UnsafeLocalSetting.Get(SettingKeys.GuideState, GuideState.Language);
+            IsSkipStaticResourceVisible = state is GuideState.StaticResourceSetting or GuideState.StaticResourceBegin;
 
             switch (state)
             {
@@ -55,7 +59,11 @@ internal sealed partial class GuideViewModel : Abstraction.ViewModel
                     break;
                 case GuideState.StaticResourceBegin:
                     (NextOrCompleteButtonText, IsNextOrCompleteButtonEnabled) = (SH.ViewModelGuideActionStaticResourceBegin, false);
-                    DownloadStaticResourceAsync().SafeForget();
+                    if (Interlocked.CompareExchange(ref staticResourceDownloadStarted, 1, 0) is 0)
+                    {
+                        DownloadStaticResourceAsync().SafeForget();
+                    }
+
                     break;
                 case GuideState.Completed:
                     (NextOrCompleteButtonText, IsNextOrCompleteButtonEnabled) = (SH.ViewModelGuideActionComplete, true);
@@ -80,6 +88,8 @@ internal sealed partial class GuideViewModel : Abstraction.ViewModel
 
     public bool IsNextOrCompleteButtonEnabled { get; set => SetProperty(ref field, value); } = true;
 
+    public bool IsSkipStaticResourceVisible { get; set => SetProperty(ref field, value); }
+
     public partial CultureOptions CultureOptions { get; }
 
     public partial RuntimeOptions RuntimeOptions { get; }
@@ -97,7 +107,7 @@ internal sealed partial class GuideViewModel : Abstraction.ViewModel
             if (SetProperty(ref field, value) && value is not null)
             {
                 CultureOptions.CurrentCulture.Value = value.Value;
-                AppInstance.Restart(string.Empty);
+                HutaoRuntime.Restart();
             }
         }
     }
@@ -173,12 +183,19 @@ internal sealed partial class GuideViewModel : Abstraction.ViewModel
     {
         using (IServiceScope scope = serviceProvider.CreateScope())
         {
-            HutaoInfrastructureClient hutaoInfrastructureClient = scope.ServiceProvider.GetRequiredService<HutaoInfrastructureClient>();
-            HutaoResponse<StaticResourceSizeInformation> response = await hutaoInfrastructureClient.GetStaticSizeAsync(token).ConfigureAwait(false);
-            if (ResponseValidator.TryValidate(response, scope.ServiceProvider, out StaticResourceSizeInformation? sizeInformation))
+            try
             {
-                await taskContext.SwitchToMainThreadAsync();
-                StaticResourceOptions.SizeInformation = sizeInformation;
+                HutaoInfrastructureClient hutaoInfrastructureClient = scope.ServiceProvider.GetRequiredService<HutaoInfrastructureClient>();
+                HutaoResponse<StaticResourceSizeInformation> response = await hutaoInfrastructureClient.GetStaticSizeAsync(token).ConfigureAwait(false);
+                if (ResponseValidator.TryValidateWithoutUINotification(response, out StaticResourceSizeInformation? sizeInformation))
+                {
+                    await taskContext.SwitchToMainThreadAsync();
+                    StaticResourceOptions.SizeInformation = sizeInformation;
+                }
+            }
+            catch
+            {
+                // Ignore size fetch errors when offline or endpoint is unavailable
             }
 
             return true;
@@ -201,6 +218,25 @@ internal sealed partial class GuideViewModel : Abstraction.ViewModel
         ++State;
     }
 
+    [Command("SkipStaticResourceCommand")]
+    private void SkipStaticResource()
+    {
+        SentrySdk.AddBreadcrumb(BreadcrumbFactory.CreateUI("Skip static resource download", "GuideViewModel.Command"));
+
+        try
+        {
+            staticResourceDownloadCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignored
+        }
+
+        StaticResource.FulfillAll();
+        UnsafeLocalSetting.Set(SettingKeys.GuideState, GuideState.Completed);
+        HutaoRuntime.Restart();
+    }
+
     [Command("SetDataFolderCommand")]
     private async Task SetDataFolderAsync()
     {
@@ -217,7 +253,7 @@ internal sealed partial class GuideViewModel : Abstraction.ViewModel
         {
             try
             {
-                AppInstance.Restart(string.Empty);
+                HutaoRuntime.Restart();
             }
             catch (COMException ex)
             {
@@ -234,19 +270,45 @@ internal sealed partial class GuideViewModel : Abstraction.ViewModel
     [SuppressMessage("", "SH003")]
     private async Task DownloadStaticResourceAsync()
     {
+        if (StaticResource.HasPrepopulatedImageCache() && !StaticResource.HasLocalStaticResourceArchives())
+        {
+            StaticResource.FulfillAll();
+            UnsafeLocalSetting.Set(SettingKeys.GuideState, GuideState.Completed);
+            HutaoRuntime.Restart();
+            return;
+        }
+
         DownloadSummaries = GetUnfulfilledCategoryCollection(serviceProvider);
 
-        // Pass a collection copy, so that we can remove element in loop
-        await Parallel.ForEachAsync((DownloadSummary[])[.. DownloadSummaries], async (summary, token) =>
+        using (CancellationTokenSource cts = new())
         {
-            if (await summary.DownloadAndExtractAsync().ConfigureAwait(true))
+            Interlocked.Exchange(ref staticResourceDownloadCts, cts);
+            try
             {
-                taskContext.InvokeOnMainThread(() => DownloadSummaries.Remove(summary));
+                // Pass a collection copy, so that we can remove element in loop
+                await Parallel.ForEachAsync((DownloadSummary[])[.. DownloadSummaries], cts.Token, async (summary, token) =>
+                {
+                    if (await summary.DownloadAndExtractAsync(token).ConfigureAwait(true))
+                    {
+                        taskContext.InvokeOnMainThread(() => DownloadSummaries.Remove(summary));
+                    }
+                }).ConfigureAwait(false);
             }
-        }).ConfigureAwait(false);
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            finally
+            {
+                Interlocked.CompareExchange(ref staticResourceDownloadCts, null, cts);
+            }
 
-        StaticResource.FulfillAll();
-        UnsafeLocalSetting.Set(SettingKeys.GuideState, GuideState.Completed);
-        AppInstance.Restart(string.Empty);
+            if (!cts.IsCancellationRequested)
+            {
+                StaticResource.FulfillAll();
+                UnsafeLocalSetting.Set(SettingKeys.GuideState, GuideState.Completed);
+                HutaoRuntime.Restart();
+            }
+        }
     }
 }

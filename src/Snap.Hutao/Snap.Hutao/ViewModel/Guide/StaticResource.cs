@@ -1,7 +1,9 @@
 // Copyright (c) DGP Studio. All rights reserved.
 // Licensed under the MIT license.
 
+using Snap.Hutao.Core;
 using Snap.Hutao.Core.Setting;
+using System.IO;
 using Windows.Storage;
 
 namespace Snap.Hutao.ViewModel.Guide;
@@ -74,6 +76,56 @@ internal static class StaticResource
         { "Skill", 4 },
         { "Talent", 4 },
     };
+
+    public static string GetPortableStaticResourcesDirectory()
+    {
+        return Path.Combine(AppContext.BaseDirectory, "StaticResources");
+    }
+
+    public static bool HasPrepopulatedImageCache()
+    {
+        try
+        {
+            string cacheDir = HutaoRuntime.GetLocalCacheImageCacheDirectory();
+            return Directory.Exists(cacheDir) && Directory.EnumerateFiles(cacheDir, "*", SearchOption.TopDirectoryOnly).Any();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool HasLocalStaticResourceArchives()
+    {
+        string staticDir = GetPortableStaticResourcesDirectory();
+        if (!Directory.Exists(staticDir))
+        {
+            return false;
+        }
+
+        foreach (string key in LatestResourceVersionMap.Keys)
+        {
+            if (File.Exists(Path.Combine(staticDir, $"{key}.zip")))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool TryGetLocalStaticResourceArchive(string category, [NotNullWhen(true)] out string? archivePath)
+    {
+        string candidate = Path.Combine(GetPortableStaticResourcesDirectory(), $"{category}.zip");
+        if (File.Exists(candidate))
+        {
+            archivePath = candidate;
+            return true;
+        }
+
+        archivePath = null;
+        return false;
+    }
 
     public static void Fulfill(string contractKey)
     {

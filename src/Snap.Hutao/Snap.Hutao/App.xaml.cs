@@ -70,13 +70,37 @@ public sealed partial class App : Application
         {
             // Important: You must call AppNotificationManager::Default().Register
             // before calling AppInstance.GetCurrent.GetActivatedEventArgs.
-            AppNotificationManager.Default.NotificationInvoked += activation.NotificationInvoked;
-            AppNotificationManager.Default.Register();
+            try
+            {
+                AppNotificationManager.Default.NotificationInvoked += activation.NotificationInvoked;
+                AppNotificationManager.Default.Register();
+            }
+            catch
+            {
+                // Unpackaged mode may not support AppNotificationManager registration
+            }
 
             // E_INVALIDARG E_OUTOFMEMORY
-            AppActivationArguments activatedEventArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
+            AppActivationArguments? activatedEventArgs = null;
+            try
+            {
+                activatedEventArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
+            }
+            catch
+            {
+                // Fall back to default Launch activation arguments
+            }
 
-            if (serviceProvider.GetRequiredService<PrivateNamedPipeClient>().TryRedirectActivationTo(activatedEventArgs))
+            HutaoActivationArguments hutaoActivationArguments = activatedEventArgs is not null
+                ? HutaoActivationArguments.FromAppActivationArguments(activatedEventArgs)
+                : new()
+                {
+                    Kind = HutaoActivationKind.Launch,
+                    LaunchActivatedArguments = string.Empty,
+                };
+
+            if (activatedEventArgs is not null
+                && serviceProvider.GetRequiredService<PrivateNamedPipeClient>().TryRedirectActivationTo(activatedEventArgs))
             {
                 SentrySdk.AddBreadcrumb(BreadcrumbFactory.CreateInfo("Application exiting on RedirectActivationTo", "Hutao"));
                 XamlApplicationLifetime.ActivationAndInitializationCompleted = true;
@@ -90,7 +114,7 @@ public sealed partial class App : Application
 
             // Manually invoke
             SentrySdk.AddBreadcrumb(BreadcrumbFactory.CreateInfo("Activate and Initialize", "Application"));
-            activation.ActivateAndInitialize(HutaoActivationArguments.FromAppActivationArguments(activatedEventArgs));
+            activation.ActivateAndInitialize(hutaoActivationArguments);
         }
         catch (Exception ex)
         {

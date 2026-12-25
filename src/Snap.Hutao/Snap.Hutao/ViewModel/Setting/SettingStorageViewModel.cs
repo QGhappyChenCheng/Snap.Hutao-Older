@@ -3,7 +3,6 @@
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.Windows.AppLifecycle;
 using Snap.Hutao.Core;
 using Snap.Hutao.Core.Caching;
 using Snap.Hutao.Core.Logging;
@@ -135,7 +134,7 @@ internal sealed partial class SettingStorageViewModel : Abstraction.ViewModel
         // TODO: prompt user that restart will be non-elevated
         try
         {
-            AppInstance.Restart(string.Empty);
+            HutaoRuntime.Restart();
         }
         catch (COMException ex)
         {

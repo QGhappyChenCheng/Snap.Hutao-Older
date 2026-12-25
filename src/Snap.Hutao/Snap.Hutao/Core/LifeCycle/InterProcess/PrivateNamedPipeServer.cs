@@ -13,6 +13,8 @@ namespace Snap.Hutao.Core.LifeCycle.InterProcess;
 [Service(ServiceLifetime.Singleton)]
 internal sealed partial class PrivateNamedPipeServer : IDisposable
 {
+    private static PrivateNamedPipeServer? runningInstance;
+
     private readonly BetterGenshinImpactNamedPipeServer betterGenshinImpactNamedPipeServer;
     private readonly PrivateNamedPipeMessageDispatcher messageDispatcher;
     private readonly ILogger<PrivateNamedPipeServer> logger;
@@ -24,8 +26,21 @@ internal sealed partial class PrivateNamedPipeServer : IDisposable
     [GeneratedConstructor]
     public partial PrivateNamedPipeServer(IServiceProvider serviceProvider);
 
+    internal static void StopIfRunning()
+    {
+        try
+        {
+            Interlocked.Exchange(ref runningInstance, null)?.Dispose();
+        }
+        catch
+        {
+            // Ignored
+        }
+    }
+
     public void Dispose()
     {
+        Interlocked.CompareExchange(ref runningInstance, null, this);
         serverTokenSource.Cancel();
         using AsyncLock.Releaser discard = serverLock.LockAsync().GetAwaiter().GetResult();
         serverTokenSource.Dispose();
@@ -34,6 +49,7 @@ internal sealed partial class PrivateNamedPipeServer : IDisposable
 
     public void Start()
     {
+        Interlocked.Exchange(ref runningInstance, this);
         RunAsync().SafeForget();
     }
 

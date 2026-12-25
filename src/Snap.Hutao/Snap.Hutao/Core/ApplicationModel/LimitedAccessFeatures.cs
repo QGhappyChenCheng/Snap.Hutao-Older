@@ -10,8 +10,8 @@ namespace Snap.Hutao.Core.ApplicationModel;
 
 internal static class LimitedAccessFeatures
 {
-    private static readonly string PackagePublisherId = Package.Current.Id.PublisherId;
-    private static readonly string PackageFamilyName = Package.Current.Id.FamilyName;
+    private static readonly string PackagePublisherId = HutaoRuntime.IsPackaged ? Package.Current.Id.PublisherId : string.Empty;
+    private static readonly string PackageFamilyName = HutaoRuntime.FamilyName;
 
     private static readonly FrozenDictionary<string, string> Features = WinRTAdaptive.ToFrozenDictionary(
     [
@@ -69,6 +69,11 @@ internal static class LimitedAccessFeatures
 
     public static LimitedAccessFeatureRequestResult TryUnlockFeature(string featureId)
     {
+        if (!HutaoRuntime.IsPackaged)
+        {
+            throw new NotSupportedException("LimitedAccessFeatures is unavailable in portable mode.");
+        }
+
         return Windows.ApplicationModel.LimitedAccessFeatures.TryUnlockFeature(featureId, GetToken(featureId), GetAttestation(featureId));
     }
 

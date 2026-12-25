@@ -17,7 +17,12 @@ internal sealed partial class HutaoDiagnostics : IHutaoDiagnostics
     [GeneratedConstructor]
     public partial HutaoDiagnostics(IServiceProvider serviceProvider);
 
-    public ApplicationDataContainer LocalSettings { get => ApplicationData.Current.LocalSettings; }
+    public ApplicationDataContainer LocalSettings
+    {
+        get => HutaoRuntime.IsPackaged
+            ? ApplicationData.Current.LocalSettings
+            : throw new NotSupportedException("ApplicationDataContainer is unavailable in portable mode.");
+    }
 
     public async ValueTask<int> ExecuteSqlAsync(string sql)
     {

@@ -36,12 +36,27 @@ internal static class LocalSetting
         typeof(ApplicationDataCompositeValue)
     ];
 
-    private static readonly ApplicationDataContainer Container = ApplicationData.Current.LocalSettings;
+    [field: MaybeNull]
+    private static ApplicationDataContainer PackagedContainer
+    {
+        get => field ??= ApplicationData.Current.LocalSettings;
+    }
 
     public static T Get<T>(string key, T defaultValue = default!)
     {
         Debug.Assert(SupportedTypes.Contains(typeof(T)));
-        if (Container.Values.TryGetValue(key, out object? value))
+        if (!HutaoRuntime.IsPackaged)
+        {
+            if (PortableLocalSettings.TryGetValue(key, out T portableValue))
+            {
+                return portableValue;
+            }
+
+            PortableLocalSettings.SetValue(key, defaultValue);
+            return PortableLocalSettings.CloneIfComposite(defaultValue);
+        }
+
+        if (PackagedContainer.Values.TryGetValue(key, out object? value))
         {
             // unbox the value
             return value is null ? defaultValue : (T)value;
@@ -55,9 +70,15 @@ internal static class LocalSetting
     {
         Debug.Assert(SupportedTypes.Contains(typeof(T)));
 
+        if (!HutaoRuntime.IsPackaged)
+        {
+            PortableLocalSettings.SetValue(key, value);
+            return;
+        }
+
         try
         {
-            Container.Values[key] = value;
+            PackagedContainer.Values[key] = value;
         }
         catch (Exception ex)
         {

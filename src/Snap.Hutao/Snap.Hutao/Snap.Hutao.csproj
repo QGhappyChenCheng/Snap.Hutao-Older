@@ -1,5 +1,8 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Version>1.17.1.0</Version>
+    <AssemblyVersion>1.17.1.0</AssemblyVersion>
+    <FileVersion>1.17.1.0</FileVersion>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
@@ -13,7 +16,9 @@
     <UseWindowsForms>False</UseWindowsForms>
     <ImplicitUsings>False</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <EnablePreviewMsixTooling>true</EnablePreviewMsixTooling>
+    <EnablePreviewMsixTooling Condition="'$(WindowsPackageType)' != 'None'">true</EnablePreviewMsixTooling>
+    <EnablePreviewMsixTooling Condition="'$(WindowsPackageType)' == 'None'">false</EnablePreviewMsixTooling>
+    <EnableMsixTooling Condition="'$(WindowsPackageType)' == 'None'">false</EnableMsixTooling>
     <NeutralLanguage>zh-CN</NeutralLanguage>
     <DefaultLanguage>zh-CN</DefaultLanguage>
     <GenerateAppInstallerFile>False</GenerateAppInstallerFile>
@@ -28,7 +33,7 @@
     <DebugSymbols>true</DebugSymbols>
     <DebugType>embedded</DebugType>
     <ApplicationIcon>Assets\Logo.ico</ApplicationIcon>
-    <GenerateTemporaryStoreCertificate>True</GenerateTemporaryStoreCertificate>
+    <GenerateTemporaryStoreCertificate Condition="'$(WindowsPackageType)' != 'None'">True</GenerateTemporaryStoreCertificate>
     <AppxBundlePlatforms>x64</AppxBundlePlatforms>
     <Configurations>Debug;Release</Configurations>
     <!--
@@ -48,8 +53,8 @@
 
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
-    <AppxManifest Include="Package.appxmanifest" Condition="'$(ConfigurationName)'!='Debug'" />
-    <AppxManifest Include="Package.development.appxmanifest" Condition="'$(ConfigurationName)'=='Debug'" />
+    <AppxManifest Include="Package.appxmanifest" Condition="'$(WindowsPackageType)' != 'None' and '$(ConfigurationName)'!='Debug'" />
+    <AppxManifest Include="Package.development.appxmanifest" Condition="'$(WindowsPackageType)' != 'None' and '$(ConfigurationName)'=='Debug'" />
   </ItemGroup>
 
   <Target Name="DeleteLibsAfterBuild" AfterTargets="Build">
@@ -223,6 +228,16 @@
     <Content Include="Resource\WelcomeView_Background.png" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(WindowsPackageType)' == 'None'">
+    <Content Remove="Assets\**" />
+    <Content Include="Assets\**" Exclude="Assets\*.backup.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Update="Resource\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
   <!-- Packages -->
   <ItemGroup>
     <!-- https://pkgs.dev.azure.com/dotnet/CommunityToolkit/_packaging/CommunityToolkit-Labs/nuget/v3/index.json -->
@@ -302,7 +317,7 @@
   <!-- Defining the "Msix" ProjectCapability here allows the Single-project MSIX Packaging
        Tools extension to be activated for this project even if the Windows App SDK Nuget
        package has not yet been restored -->
-  <ItemGroup Condition="'$(DisableMsixProjectCapabilityAddedByProject)'!='true' and '$(EnablePreviewMsixTooling)'=='true'">
+  <ItemGroup Condition="'$(WindowsPackageType)' != 'None' and '$(DisableMsixProjectCapabilityAddedByProject)'!='true' and '$(EnablePreviewMsixTooling)'=='true'">
     <ProjectCapability Include="Msix" />
   </ItemGroup>
 </Project>

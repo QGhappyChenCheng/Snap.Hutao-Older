@@ -43,20 +43,52 @@ internal sealed partial class GitRepositoryService : IGitRepositoryService
             return new(true, Path.GetFullPath(Path.Combine(HutaoRuntime.GetDataRepositoryDirectory(), name)));
         }
 
+        string directory = Path.GetFullPath(Path.Combine(HutaoRuntime.GetDataRepositoryDirectory(), name));
+        if (name is "Snap.Metadata" && !HutaoRuntime.IsPackaged)
+        {
+            if (HasLocalMetadata(directory))
+            {
+                return new(true, directory);
+            }
+
+            string bundledDirectory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Data", "Repository", name));
+            if (!string.Equals(directory, bundledDirectory, StringComparison.OrdinalIgnoreCase) && HasLocalMetadata(bundledDirectory))
+            {
+                CopyDirectoryRecursive(bundledDirectory, directory);
+                if (HasLocalMetadata(directory))
+                {
+                    return new(true, directory);
+                }
+            }
+        }
+
         using (await repoLock.LockAsync(name).ConfigureAwait(false))
         {
             ImmutableArray<GitRepository> infos;
             using (IServiceScope scope = serviceProvider.CreateScope())
             {
-                HutaoInfrastructureClient infrastructureClient = scope.ServiceProvider.GetRequiredService<HutaoInfrastructureClient>();
-                HutaoResponse<ImmutableArray<GitRepository>> response = await infrastructureClient.GetGitRepositoryAsync(name).ConfigureAwait(false);
-                if (!ResponseValidator.TryValidate(response, scope.ServiceProvider, out infos))
+                try
                 {
-                    return new(false, default);
+                    HutaoInfrastructureClient infrastructureClient = scope.ServiceProvider.GetRequiredService<HutaoInfrastructureClient>();
+                    HutaoResponse<ImmutableArray<GitRepository>> response = await infrastructureClient.GetGitRepositoryAsync(name).ConfigureAwait(false);
+                    if (name is "Snap.Metadata")
+                    {
+                        if (!ResponseValidator.TryValidateWithoutUINotification(response, out infos) || infos.IsDefaultOrEmpty)
+                        {
+                            infos = CreateCommunityMetadataRepositories();
+                        }
+                    }
+                    else if (!ResponseValidator.TryValidate(response, scope.ServiceProvider, out infos))
+                    {
+                        return new(false, default);
+                    }
+                }
+                catch when (name is "Snap.Metadata")
+                {
+                    infos = CreateCommunityMetadataRepositories();
                 }
             }
 
-            string directory = Path.GetFullPath(Path.Combine(HutaoRuntime.GetDataRepositoryDirectory(), name));
             BackgroundActivity.BackgroundActivity activity = GetActivityByName(name);
 
             bool failed = false;
@@ -192,6 +224,43 @@ internal sealed partial class GitRepositoryService : IGitRepositoryService
 
         RepositoryAffinity.DecreaseFailure(info);
         return new(true, directory);
+    }
+
+    private static bool HasLocalMetadata(string directory)
+    {
+        string genshinDirectory = Path.Combine(directory, "Genshin");
+        return Directory.Exists(genshinDirectory) && Directory.EnumerateDirectories(genshinDirectory).Any();
+    }
+
+    private static void CopyDirectoryRecursive(string sourceDir, string destinationDir)
+    {
+        Directory.CreateDirectory(destinationDir);
+
+        foreach (string filePath in Directory.EnumerateFiles(sourceDir))
+        {
+            string destinationFilePath = Path.Combine(destinationDir, Path.GetFileName(filePath));
+            File.Copy(filePath, destinationFilePath, true);
+        }
+
+        foreach (string subDir in Directory.EnumerateDirectories(sourceDir))
+        {
+            string destinationSubDir = Path.Combine(destinationDir, Path.GetFileName(subDir));
+            CopyDirectoryRecursive(subDir, destinationSubDir);
+        }
+    }
+
+    private static ImmutableArray<GitRepository> CreateCommunityMetadataRepositories()
+    {
+        return
+        [
+            new GitRepository
+            {
+                Name = "Snap.Metadata",
+                WebUrl = "https://github.com/wangdage12/Snap.Metadata".ToUri(),
+                HttpsUrl = "https://github.com/wangdage12/Snap.Metadata.git".ToUri(),
+                Type = GitRepositoryType.Public,
+            },
+        ];
     }
 
     private BackgroundActivity.BackgroundActivity GetActivityByName(string name)

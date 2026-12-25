@@ -1,0 +1,240 @@
+name: Snap Hutao Portable Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'GitHub Release tag'
+        required: true
+        default: 'v1.17.1-portable'
+        type: string
+      release_name:
+        description: 'GitHub Release title'
+        required: true
+        default: 'Snap Hutao 1.17.1 Portable (win-x64)'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore NuGet packages
+        shell: pwsh
+        run: |
+          dotnet restore src/Snap.Hutao/Snap.Hutao/Snap.Hutao.csproj `
+            --configfile NuGet.Config `
+            -r win-x64 `
+            -p:Platform=x64 `
+            -p:WindowsPackageType=None
+
+      - name: Publish portable Release (win-x64)
+        shell: pwsh
+        run: |
+          dotnet publish src/Snap.Hutao/Snap.Hutao/Snap.Hutao.csproj `
+            -c Release `
+            -r win-x64 `
+            -p:Platform=x64 `
+            -p:WindowsPackageType=None `
+            -p:SelfContained=true `
+            -p:WindowsAppSDKSelfContained=true `
+            -p:PublishAppxPackage=false `
+            -p:GenerateAppxPackageOnBuild=false `
+            -p:AppxPackageSigningEnabled=false `
+            -p:EnableMsixTooling=false `
+            -p:EnablePreviewMsixTooling=false `
+            -o dist/Snap.Hutao-Portable
+
+      - name: Clean leftovers and verify bundled assets/resources
+        shell: pwsh
+        run: |
+          $out = "dist/Snap.Hutao-Portable"
+          Get-ChildItem -Path $out -Recurse -Include *.lib,*.exp,*.appxrecipe -File | Remove-Item -Force
+
+          # Ensure all in-repo Assets (excluding *.backup.png) are present
+          $assetsSrc = "src/Snap.Hutao/Snap.Hutao/Assets"
+          $assetsDst = Join-Path $out "Assets"
+          New-Item -ItemType Directory -Force -Path $assetsDst | Out-Null
+          Get-ChildItem -Path $assetsSrc -Recurse -File | Where-Object { $_.Name -notlike '*.backup.png' } | ForEach-Object {
+            $rel = [System.IO.Path]::GetRelativePath((Resolve-Path $assetsSrc).Path, $_.FullName)
+            $dst = Join-Path $assetsDst $rel
+            if (-not (Test-Path $dst)) {
+              New-Item -ItemType Directory -Force -Path (Split-Path $dst -Parent) | Out-Null
+              Copy-Item $_.FullName $dst -Force
+            }
+          }
+
+          # Ensure all in-repo Resource files (excluding Localization/*.resx) are present
+          $resSrc = "src/Snap.Hutao/Snap.Hutao/Resource"
+          $resDst = Join-Path $out "Resource"
+          New-Item -ItemType Directory -Force -Path $resDst | Out-Null
+          Get-ChildItem -Path $resSrc -Recurse -File | Where-Object {
+            $_.FullName -notmatch '[\\/]Localization[\\/].*\.resx$'
+          } | ForEach-Object {
+            $rel = [System.IO.Path]::GetRelativePath((Resolve-Path $resSrc).Path, $_.FullName)
+            $dst = Join-Path $resDst $rel
+            if (-not (Test-Path $dst)) {
+              New-Item -ItemType Directory -Force -Path (Split-Path $dst -Parent) | Out-Null
+              Copy-Item $_.FullName $dst -Force
+            }
+          }
+
+      - name: Bundle community metadata (wangdage12/Snap.Metadata)
+        shell: pwsh
+        run: |
+          $metaOut = "dist/Snap.Hutao-Portable/Data/Repository/Snap.Metadata"
+          New-Item -ItemType Directory -Force -Path $metaOut | Out-Null
+          git clone --depth 1 https://github.com/wangdage12/Snap.Metadata.git metadata-tmp
+          Copy-Item -Path "metadata-tmp/Genshin" -Destination (Join-Path $metaOut "Genshin") -Recurse -Force
+          if (Test-Path "metadata-tmp/LICENSE") {
+            Copy-Item -Path "metadata-tmp/LICENSE" -Destination (Join-Path $metaOut "LICENSE") -Force
+          }
+          Remove-Item -Path "metadata-tmp" -Recurse -Force
+
+      - name: Create portable directories and README
+        shell: pwsh
+        run: |
+          $out = "dist/Snap.Hutao-Portable"
+          New-Item -ItemType Directory -Force -Path (Join-Path $out "LocalCache/ImageCache") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $out "StaticResources") | Out-Null
+
+          $readme = @'
+          Snap Hutao 1.17.1 便携版 (win-x64, 免安装)
+          =========================================
+
+          1. 使用方式
+             - 将本压缩包完整解压到任意可写目录后，直接双击运行 Snap.Hutao.exe。
+             - 本版本以 Unpackaged（非 MSIX）便携模式运行，无需安装 MSIX 或受信任证书。
+             - 运行设置（LocalSettings.json）、数据（Data/）、缓存（LocalCache/）均保存在 Snap.Hutao.exe 同级目录下；移动整个文件夹即可携带。
+
+          2. 已预置内容
+             - 完整的 .NET 10 与 Windows App SDK 自包含运行时。
+             - 仓库内置 UI 与启动向导资源：Assets/、Resource/（含向导背景图、画质对比图、MiSans / Cascadia Mono 字体与图标）。
+             - 开源社区离线元数据：Data/Repository/Snap.Metadata/Genshin/（来源：wangdage12/Snap.Metadata），程序启动时将离线优先加载。
+
+          3. 启动向导与游戏图片资源说明
+             - 原官方资源域名 api.snapgenshin.com 已下线。首次启动向导进入“图像资源设置”或“资源下载”步骤时，点击“跳过”按钮即可直接完成向导进入主界面。
+             - 如您本地已保存 27 类原神游戏静态图片资源包（.zip），可放入同级目录 StaticResources/，启动向导会优先从本地解压。
+             - 如您已有解压后的图片缓存文件（SHA1 命名），可放入同级目录 LocalCache/ImageCache/，程序启动时将自动识别并跳过在线下载。
+          '@
+          [System.IO.File]::WriteAllText((Join-Path $out "README-Portable.txt"), $readme, [System.Text.UTF8Encoding]::new($false))
+
+      - name: Smoke-check portable payload
+        shell: pwsh
+        run: |
+          $out = "dist/Snap.Hutao-Portable"
+          $requiredPaths = @(
+            "Snap.Hutao.exe",
+            "resources.pri",
+            "Snap.Hutao.Native.dll",
+            "YaeAchievementLib.dll",
+            "Microsoft.ui.xaml.dll",
+            "Assets/Logo.ico",
+            "Assets/InAppLogo.png",
+            "Resource/WelcomeView_Background.png",
+            "Resource/GuideStaticResourceQualityComparison.png",
+            "Resource/Font/MiSans-Regular.ttf",
+            "Resource/Font/CascadiaMono.ttf",
+            "Data/Repository/Snap.Metadata/Genshin/CHS/Achievement.json",
+            "Data/Repository/Snap.Metadata/Genshin/CHS/Avatar"
+          )
+
+          foreach ($rel in $requiredPaths) {
+            $full = Join-Path $out $rel
+            if (-not (Test-Path $full)) {
+              throw "Missing required portable file or directory: $full"
+            }
+          }
+
+          $exeVersion = (Get-Item (Join-Path $out "Snap.Hutao.exe")).VersionInfo.FileVersion
+          Write-Host "Snap.Hutao.exe FileVersion: $exeVersion"
+          if (-not $exeVersion.StartsWith("1.17.1")) {
+            throw "Unexpected FileVersion: $exeVersion (expected 1.17.1.*)"
+          }
+
+      - name: Archive portable zip and compute SHA256
+        shell: pwsh
+        run: |
+          $zipPath = "dist/Snap.Hutao-1.17.1-win-x64-portable.zip"
+          if (Test-Path $zipPath) {
+            Remove-Item $zipPath -Force
+          }
+          $sevenZipCmd = Get-Command 7z -ErrorAction SilentlyContinue
+          if ($null -ne $sevenZipCmd) {
+            $sevenZip = $sevenZipCmd.Source
+          } else {
+            $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+          }
+          & $sevenZip a -tzip -mx=9 $zipPath ".\dist\Snap.Hutao-Portable\*"
+          if ($LASTEXITCODE -ne 0) {
+            throw "7-Zip archiving failed with exit code $LASTEXITCODE"
+          }
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sizeBytes = (Get-Item $zipPath).Length
+          $sizeMB = [Math]::Round($sizeBytes / 1MB, 2)
+          Write-Host "Created $zipPath ($sizeMB MB, $sizeBytes bytes), SHA256: $hash"
+          [System.IO.File]::WriteAllText("dist/SHA256SUMS.txt", "$hash  Snap.Hutao-1.17.1-win-x64-portable.zip`n", [System.Text.UTF8Encoding]::new($false))
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snap.Hutao-1.17.1-win-x64-portable
+          path: |
+            dist/Snap.Hutao-1.17.1-win-x64-portable.zip
+            dist/SHA256SUMS.txt
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+        run: |
+          $zipPath = "dist/Snap.Hutao-1.17.1-win-x64-portable.zip"
+          $shaPath = "dist/SHA256SUMS.txt"
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sizeMB = [Math]::Round((Get-Item $zipPath).Length / 1MB, 2)
+
+          $notes = @"
+          ## Snap Hutao 1.17.1 免安装便携版 (win-x64)
+
+          - **构建模式**：Unpackaged (``WindowsPackageType=None``) + 自包含 .NET 10 / Windows App SDK 运行时
+          - **压缩包**：``Snap.Hutao-1.17.1-win-x64-portable.zip``（${sizeMB} MB）
+          - **SHA-256**：``$hash``
+
+          ### 包含内容
+          - 可直接运行的 ``Snap.Hutao.exe``（无需安装 MSIX / 证书）
+          - 内置全部 UI 与启动向导资源：``Assets/``、``Resource/``（背景图、画质对比图、字体与图标）
+          - 预置开源社区元数据：``Data/Repository/Snap.Metadata/Genshin/``（来源：``wangdage12/Snap.Metadata``，离线优先加载）
+          - 便携运行说明：``README-Portable.txt``
+
+          ### 使用说明
+          1. 将压缩包完整解压到任意可写目录后，运行 ``Snap.Hutao.exe``。
+          2. 设置（``LocalSettings.json``）、数据（``Data/``）与缓存（``LocalCache/``）均默认保存在程序同级目录。
+          3. 原 ``api.snapgenshin.com`` 已下线：首次启动向导在图像资源设置或下载页点击「跳过」即可直接进入主界面；如需离线游戏图标，可将 27 类 ``.zip`` 资源包放入 ``StaticResources/`` 或将已解压缓存放入 ``LocalCache/ImageCache/``。
+          "@
+          $notesFile = "dist/release-notes.md"
+          [System.IO.File]::WriteAllText($notesFile, $notes, [System.Text.UTF8Encoding]::new($false))
+
+          gh release view "$env:RELEASE_TAG" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$env:RELEASE_TAG" $zipPath $shaPath --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+            gh release edit "$env:RELEASE_TAG" --title "$env:RELEASE_NAME" --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+          } else {
+            gh release create "$env:RELEASE_TAG" $zipPath $shaPath --title "$env:RELEASE_NAME" --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }

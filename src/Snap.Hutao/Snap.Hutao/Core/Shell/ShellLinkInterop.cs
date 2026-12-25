@@ -17,10 +17,17 @@ internal sealed class ShellLinkInterop : IShellLinkInterop
         try
         {
             InstalledLocation.CopyFileFromApplicationUri("ms-appx:///Assets/Logo.ico", targetLogoPath);
-            InstalledLocation.CopyFileFromApplicationUri("ms-appx:///Snap.Hutao.Elevated.Launcher.exe", elevatedLauncherPath);
 
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
             string target = Path.Combine(desktop, $"{SH.FormatAppNameAndVersion(HutaoRuntime.Version)}.lnk");
+            if (!HutaoRuntime.IsPackaged)
+            {
+                string executablePath = Environment.ProcessPath ?? InstalledLocation.GetAbsolutePath("Snap.Hutao.exe");
+                FileSystem.CreateLink(executablePath, string.Empty, targetLogoPath, target);
+                return true;
+            }
+
+            InstalledLocation.CopyFileFromApplicationUri("ms-appx:///Snap.Hutao.Elevated.Launcher.exe", elevatedLauncherPath);
             FileSystem.CreateLink(elevatedLauncherPath, HutaoRuntime.FamilyName, targetLogoPath, target);
             return true;
         }

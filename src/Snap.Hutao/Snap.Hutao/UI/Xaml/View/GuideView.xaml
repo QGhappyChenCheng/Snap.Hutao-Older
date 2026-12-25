@@ -534,7 +534,10 @@
             <cwc:Case Value="{shuxm:UInt32 Value=7}"/>
         </cwc:SwitchPresenter>
         <Grid Grid.Row="1">
-            <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
+            <StackPanel
+                HorizontalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="8">
                 <cwc:Segmented
                     Margin="16"
                     HorizontalAlignment="Center"
@@ -548,6 +551,10 @@
                     <cwc:SegmentedItem Icon="{shuxm:FontIcon Glyph=&#xE8BA;}"/>
                     <cwc:SegmentedItem Icon="{shuxm:FontIcon Glyph=&#xE8B9;}"/>
                 </cwc:Segmented>
+                <Button
+                    Command="{Binding SkipStaticResourceCommand}"
+                    Content="{shuxm:ResourceString Name=ViewModelGuideActionSkip}"
+                    Visibility="{Binding IsSkipStaticResourceVisible, Converter={StaticResource BoolToVisibilityConverter}}"/>
                 <Button
                     Command="{Binding NextOrCompleteCommand}"
                     Content="{Binding NextOrCompleteButtonText}"

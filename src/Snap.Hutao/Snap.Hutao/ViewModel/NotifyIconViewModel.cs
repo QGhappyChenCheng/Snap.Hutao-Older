@@ -52,7 +52,10 @@ internal sealed partial class NotifyIconViewModel : ObservableObject
 
         try
         {
-            ProcessFactory.StartUsingShellExecuteRunAs($"shell:AppsFolder\\{HutaoRuntime.FamilyName}!App");
+            string target = HutaoRuntime.IsPackaged
+                ? $"shell:AppsFolder\\{HutaoRuntime.FamilyName}!App"
+                : Environment.ProcessPath ?? InstalledLocation.GetAbsolutePath("Snap.Hutao.exe");
+            ProcessFactory.StartUsingShellExecuteRunAs(target);
         }
         catch (Win32Exception ex)
         {

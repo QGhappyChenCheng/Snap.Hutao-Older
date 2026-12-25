@@ -10,7 +10,6 @@ using Snap.Hutao.Service.Notification;
 using Snap.Hutao.Web.Response;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace Snap.Hutao.Core.DependencyInjection;
 
@@ -74,9 +73,9 @@ internal static class DependencyInjection
             {
                 ApplicationLanguages.PrimaryLanguageOverride = cultureInfo.Name;
             }
-            catch (COMException)
+            catch (Exception)
             {
-                // 0x80070032 ERROR_NOT_SUPPORTED
+                // 0x80070032 ERROR_NOT_SUPPORTED or unpackaged mode
             }
 
             SH.Culture = cultureInfo;

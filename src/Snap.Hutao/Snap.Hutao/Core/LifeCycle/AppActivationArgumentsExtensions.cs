@@ -32,7 +32,7 @@ internal static class AppActivationArgumentsExtensions
                 return false;
             }
 
-            arguments = launchArgs.Arguments.Trim();
+            arguments = (launchArgs.Arguments ?? string.Empty).Trim();
             return true;
         }
 

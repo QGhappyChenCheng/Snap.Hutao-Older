@@ -2087,6 +2087,9 @@
   <data name="ViewModelGuideActionNext" xml:space="preserve">
     <value>下一步</value>
   </data>
+  <data name="ViewModelGuideActionSkip" xml:space="preserve">
+    <value>跳过</value>
+  </data>
   <data name="ViewModelGuideActionStaticResourceBegin" xml:space="preserve">
     <value>下载资源文件中，请稍候</value>
   </data>

@@ -3,11 +3,14 @@
 
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
+using Microsoft.Windows.AppLifecycle;
 using Microsoft.Windows.AppNotifications;
 using Snap.Hutao.Core.ExceptionService;
 using Snap.Hutao.Core.IO;
 using Snap.Hutao.Core.IO.Hashing;
+using Snap.Hutao.Core.LifeCycle.InterProcess;
 using Snap.Hutao.Core.Setting;
+using Snap.Hutao.Factory.Process;
 using Snap.Hutao.Service.Git;
 using System.Diagnostics;
 using System.IO;
@@ -20,15 +23,23 @@ namespace Snap.Hutao.Core;
 
 internal static class HutaoRuntime
 {
-    public static Version Version { get; } = Package.Current.Id.Version.ToVersion();
+    public static bool IsPackaged { get; } = InitializeIsPackaged();
+
+    public static Version Version { get; } = IsPackaged
+        ? Package.Current.Id.Version.ToVersion()
+        : typeof(HutaoRuntime).Assembly.GetName().Version ?? new Version(1, 17, 1, 0);
 
     public static string UserAgent { get; } = $"Snap Hutao/{Version}";
 
     public static string DataDirectory { get; } = InitializeDataDirectory();
 
-    public static string LocalCacheDirectory { get; } = ApplicationData.Current.LocalCacheFolder.Path;
+    public static string LocalCacheDirectory { get; } = IsPackaged
+        ? ApplicationData.Current.LocalCacheFolder.Path
+        : InitializePortableDirectory("LocalCache");
 
-    public static string FamilyName { get; } = Package.Current.Id.FamilyName;
+    public static string FamilyName { get; } = IsPackaged
+        ? Package.Current.Id.FamilyName
+        : string.Empty;
 
     public static string DeviceId { get; } = InitializeDeviceId();
 
@@ -37,7 +48,7 @@ internal static class HutaoRuntime
     public static bool IsProcessElevated { get; } = LocalSetting.Get(SettingKeys.OverrideElevationRequirement, false) || Environment.IsPrivilegedProcess;
 
     // Requires main thread
-    public static bool IsAppNotificationEnabled { get; } = AppNotificationManager.Default.Setting is AppNotificationSetting.Enabled;
+    public static bool IsAppNotificationEnabled { get; } = InitializeIsAppNotificationEnabled();
 
     public static string? GetDisplayName()
     {
@@ -106,6 +117,79 @@ internal static class HutaoRuntime
         return string.Intern(directory);
     }
 
+    public static ValueDirectory GetLocalCacheWebView2Directory()
+    {
+        string directory = Path.Combine(LocalCacheDirectory, "WebView2");
+        Directory.CreateDirectory(directory);
+        return string.Intern(directory);
+    }
+
+    public static void Restart()
+    {
+        if (IsPackaged)
+        {
+            AppInstance.Restart(string.Empty);
+            return;
+        }
+
+        Bootstrap.ReleaseLockForRestart();
+        PrivateNamedPipeServer.StopIfRunning();
+
+        string? executablePath = Environment.ProcessPath;
+        if (!string.IsNullOrEmpty(executablePath))
+        {
+            ProcessStartInfo startInfo = new()
+            {
+                FileName = executablePath,
+                WorkingDirectory = AppContext.BaseDirectory,
+                UseShellExecute = true,
+            };
+            Process.Start(startInfo);
+        }
+
+        ProcessFactory.KillCurrent();
+    }
+
+    private static bool InitializeIsPackaged()
+    {
+        try
+        {
+            _ = Package.Current.Id;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool InitializeIsAppNotificationEnabled()
+    {
+        try
+        {
+            return AppNotificationManager.Default.Setting is AppNotificationSetting.Enabled;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string InitializePortableDirectory(string folderName)
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, folderName));
+        try
+        {
+            Directory.CreateDirectory(path);
+        }
+        catch (Exception ex)
+        {
+            HutaoException.InvalidOperation($"Failed to create portable folder: {path}", ex);
+        }
+
+        return path;
+    }
+
     private static string InitializeDataDirectory()
     {
         // Delete the previous data folder if it exists
@@ -130,6 +214,11 @@ internal static class HutaoRuntime
         {
             Directory.CreateDirectory(currentDirectory);
             return currentDirectory;
+        }
+
+        if (!IsPackaged)
+        {
+            return InitializePortableDirectory("Data");
         }
 
         const string FolderName

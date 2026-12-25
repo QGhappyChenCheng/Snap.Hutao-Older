@@ -2,7 +2,7 @@
 // Licensed under the MIT license.
 
 using Microsoft.UI.Xaml;
-using Microsoft.Windows.AppLifecycle;
+using Snap.Hutao.Core;
 using Snap.Hutao.Model;
 using Snap.Hutao.Service;
 using Snap.Hutao.Service.BackgroundImage;
@@ -34,7 +34,7 @@ internal sealed partial class SettingAppearanceViewModel : Abstraction.ViewModel
             if (SetProperty(ref field, value) && value is not null)
             {
                 CultureOptions.CurrentCulture.Value = value.Value;
-                AppInstance.Restart(string.Empty);
+                HutaoRuntime.Restart();
             }
         }
     }
